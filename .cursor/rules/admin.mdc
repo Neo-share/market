@@ -1,0 +1,46 @@
+---
+description: apps/admin 管理端前端规范（RBAC/系统配置/商品订单管理）
+globs:
+  - "apps/admin/**"
+alwaysApply: false
+---
+
+# 管理端规范（`apps/admin` · Next.js 15 + Auth.js + tRPC）
+
+> C 端见 `.cursor/rules/frontend.mdc`。后端 procedure 见 `.cursor/rules/backend.mdc`。
+
+## 必须
+
+- 调后端只走 `@/lib/trpc`：Client Component 用 `trpc` hooks，Server Component 用 `api()`（与 web 同栈：`superjson` + cookie 透传）
+- **Next.js 15**：`params` / `searchParams` 为 **Promise**，须 `await` 后再取值
+- 表单校验复用 `@repo/shared/schemas`（`react-hook-form` + `@hookform/resolvers/zod`）
+- 业务数据用 TanStack Query（`TrpcProvider`）；列表/CRUD 页多为 `'use client'` + `useQuery` / `useMutation`
+- 鉴权：`auth.ts` + `middleware.ts`；管理路由在 `app/admin/` 下
+- **UI 默认 shadcn/ui**：`@/components/ui/*`；缺件时在 `apps/admin` 下 `pnpm dlx shadcn@latest add <name>`
+- 布局复用 `@/components/admin/*`（`admin-app-shell`、sidebar 等），新页保持一致 shell
+- 删除/危险操作：用 **Radix Dialog** 二次确认（见现有 `products`/`orders` 页模式），勿用 `window.confirm`
+- 目录约定：
+  - `app/admin/` — 管理路由（users、rbac、system、products、orders 等）
+  - `components/admin/` — 管理端壳层与导航
+  - `components/ui/` — shadcn/ui
+  - `lib/trpc/` — tRPC 封装
+
+## 错误与 Toast
+
+- 使用 `sonner`；`onError` 优先展示 `(err as Error)?.message` 或 tRPC 返回的真实信息，少写死「操作失败」而不带原因
+
+## 禁止
+
+- `fetch('/trpc/...')` 或裸 axios 调 tRPC
+- 在组件内复制 `@repo/shared` 已有 schema
+- 在 Server Component 使用 hooks；在 Client 使用 Node-only API
+- `window.confirm` / `alert` / `prompt`
+
+## CSS 约束
+
+- 与 web 一致：**允许** `flex` + `gap-*`；Tailwind 3.x + shadcn 主题变量
+
+## 改完自检
+
+- 新 CRUD 是否已有 shared schema + api procedure？
+- 有落库时是否 `pnpm agent:scope:auto` → `pnpm agent:scope:<scope>`（admin 改动常落在 `web` 或 `all` scope，以 auto 输出为准）？

@@ -1,0 +1,46 @@
+node_modules
+.pnpm-store
+.DS_Store
+
+# Build outputs
+dist
+build
+.next
+.turbo
+out
+*.tsbuildinfo
+
+# Env
+.env
+.env.local
+.env.*.local
+.env.production
+
+# Logs
+*.log
+logs
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+
+# Editor
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea
+
+# Testing
+coverage
+.nyc_output
+playwright-report
+test-results
+.ci-logs
+
+# Prisma
+packages/db/prisma/generated
+packages/db/src/generated
+
+# Local data / uploads
+data
+uploads
+tmp

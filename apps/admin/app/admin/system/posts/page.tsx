@@ -1,0 +1,428 @@
+'use client'
+
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { trpc } from '@/lib/trpc/shared'
+import { ROUTES } from '@repo/shared'
+import type { AppRouter } from '@repo/trpc'
+import type { inferRouterOutputs } from '@trpc/server'
+import { useState } from 'react'
+import { toast } from 'sonner'
+
+type PostRow = inferRouterOutputs<AppRouter>['system']['listPosts'][number]
+type PostStatus = PostRow['status']
+type FilterStatus = PostStatus | 'ALL'
+
+type PostFormState = {
+  code: string
+  name: string
+  sortOrder: string
+  status: PostStatus
+  remark: string
+}
+
+const DEFAULT_FILTERS = {
+  keyword: '',
+  status: 'ALL' as FilterStatus,
+}
+
+const DEFAULT_POST_FORM: PostFormState = {
+  code: '',
+  name: '',
+  sortOrder: '0',
+  status: 'ACTIVE',
+  remark: '',
+}
+
+function toNullable(v: string): string | null {
+  const t = v.trim()
+  return t.length > 0 ? t : null
+}
+
+function formFromRow(row: PostRow): PostFormState {
+  return {
+    code: row.code,
+    name: row.name,
+    sortOrder: String(row.sortOrder),
+    status: row.status,
+    remark: row.remark ?? '',
+  }
+}
+
+function validateForm(form: PostFormState): number | null {
+  if (form.code.trim() === '') {
+    toast.error('岗位编码不能为空')
+    return null
+  }
+  if (form.name.trim() === '') {
+    toast.error('岗位名称不能为空')
+    return null
+  }
+  const sortOrder = Number.parseInt(form.sortOrder, 10)
+  if (Number.isNaN(sortOrder)) {
+    toast.error('排序必须是整数')
+    return null
+  }
+  return sortOrder
+}
+
+export default function AdminSystemPostsPage() {
+  const [filters, setFilters] = useState(DEFAULT_FILTERS)
+  const [appliedFilters, setAppliedFilters] = useState(DEFAULT_FILTERS)
+  const [createForm, setCreateForm] = useState<PostFormState>(DEFAULT_POST_FORM)
+  const [editing, setEditing] = useState<PostRow | null>(null)
+  const [editForm, setEditForm] = useState<PostFormState>(DEFAULT_POST_FORM)
+  const [deleteTarget, setDeleteTarget] = useState<PostRow | null>(null)
+
+  const listQ = trpc.system.listPosts.useQuery({
+    keyword: appliedFilters.keyword.trim(),
+    status: appliedFilters.status === 'ALL' ? null : appliedFilters.status,
+  })
+  const createMut = trpc.system.createPost.useMutation()
+  const updateMut = trpc.system.updatePost.useMutation()
+  const deleteMut = trpc.system.deletePost.useMutation()
+
+  const onCreate = () => {
+    const sortOrder = validateForm(createForm)
+    if (sortOrder == null) return
+    createMut.mutate(
+      {
+        code: createForm.code.trim(),
+        name: createForm.name.trim(),
+        sortOrder,
+        status: createForm.status,
+        remark: toNullable(createForm.remark),
+      },
+      {
+        onSuccess: () => {
+          toast.success('岗位已创建')
+          setCreateForm(DEFAULT_POST_FORM)
+          void listQ.refetch()
+        },
+        onError: (err) => toast.error(err.message || '创建失败'),
+      },
+    )
+  }
+
+  const onSaveEdit = () => {
+    if (!editing) return
+    const sortOrder = validateForm(editForm)
+    if (sortOrder == null) return
+    updateMut.mutate(
+      {
+        id: editing.id,
+        code: editForm.code.trim(),
+        name: editForm.name.trim(),
+        sortOrder,
+        status: editForm.status,
+        remark: toNullable(editForm.remark),
+      },
+      {
+        onSuccess: () => {
+          toast.success('岗位已更新')
+          setEditing(null)
+          void listQ.refetch()
+        },
+        onError: (err) => toast.error(err.message || '更新失败'),
+      },
+    )
+  }
+
+  const onConfirmDelete = () => {
+    if (!deleteTarget) return
+    deleteMut.mutate(
+      { id: deleteTarget.id },
+      {
+        onSuccess: () => {
+          toast.success('岗位已删除')
+          setDeleteTarget(null)
+          void listQ.refetch()
+        },
+        onError: (err) => toast.error(err.message || '删除失败'),
+      },
+    )
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold">岗位管理</h1>
+          <p className="mt-1 text-sm text-muted-foreground">维护岗位编码、启停状态与排序。</p>
+        </div>
+        <div className="flex flex-col items-end space-y-2 sm:flex-row sm:items-center sm:space-x-4 sm:space-y-0">
+          <a
+            href={ROUTES.adminSystemDepts}
+            className="text-sm font-medium underline underline-offset-4"
+          >
+            部门管理
+          </a>
+          <a href={ROUTES.admin} className="text-sm font-medium underline underline-offset-4">
+            返回工作台
+          </a>
+        </div>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>筛选</CardTitle>
+          <CardDescription>按编码、名称、状态筛选岗位</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-sm font-medium">关键字</label>
+              <Input
+                value={filters.keyword}
+                onChange={(ev) => setFilters((prev) => ({ ...prev, keyword: ev.target.value }))}
+                placeholder="编码或名称"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium">状态</label>
+              <select
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                value={filters.status}
+                onChange={(ev) =>
+                  setFilters((prev) => ({ ...prev, status: ev.target.value as FilterStatus }))
+                }
+              >
+                <option value="ALL">全部</option>
+                <option value="ACTIVE">启用</option>
+                <option value="DISABLED">停用</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex flex-wrap space-x-3">
+            <Button type="button" onClick={() => setAppliedFilters(filters)}>
+              查询
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setFilters(DEFAULT_FILTERS)
+                setAppliedFilters(DEFAULT_FILTERS)
+              }}
+            >
+              重置
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>新建岗位</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
+            <div>
+              <label className="mb-1 block text-sm font-medium">编码</label>
+              <Input
+                value={createForm.code}
+                onChange={(ev) => setCreateForm((prev) => ({ ...prev, code: ev.target.value }))}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium">名称</label>
+              <Input
+                value={createForm.name}
+                onChange={(ev) => setCreateForm((prev) => ({ ...prev, name: ev.target.value }))}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium">排序</label>
+              <Input
+                value={createForm.sortOrder}
+                onChange={(ev) =>
+                  setCreateForm((prev) => ({ ...prev, sortOrder: ev.target.value }))
+                }
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium">状态</label>
+              <select
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                value={createForm.status}
+                onChange={(ev) =>
+                  setCreateForm((prev) => ({ ...prev, status: ev.target.value as PostStatus }))
+                }
+              >
+                <option value="ACTIVE">启用</option>
+                <option value="DISABLED">停用</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium">备注</label>
+            <Input
+              value={createForm.remark}
+              onChange={(ev) => setCreateForm((prev) => ({ ...prev, remark: ev.target.value }))}
+            />
+          </div>
+          <div className="flex flex-wrap space-x-3">
+            <Button type="button" disabled={createMut.isPending} onClick={onCreate}>
+              {createMut.isPending ? '提交中…' : '创建'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCreateForm(DEFAULT_POST_FORM)}
+            >
+              重置
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {editing ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>编辑岗位：{editing.name}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
+              <div>
+                <label className="mb-1 block text-sm font-medium">编码</label>
+                <Input
+                  value={editForm.code}
+                  onChange={(ev) => setEditForm((prev) => ({ ...prev, code: ev.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium">名称</label>
+                <Input
+                  value={editForm.name}
+                  onChange={(ev) => setEditForm((prev) => ({ ...prev, name: ev.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium">排序</label>
+                <Input
+                  value={editForm.sortOrder}
+                  onChange={(ev) =>
+                    setEditForm((prev) => ({ ...prev, sortOrder: ev.target.value }))
+                  }
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium">状态</label>
+                <select
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  value={editForm.status}
+                  onChange={(ev) =>
+                    setEditForm((prev) => ({ ...prev, status: ev.target.value as PostStatus }))
+                  }
+                >
+                  <option value="ACTIVE">启用</option>
+                  <option value="DISABLED">停用</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium">备注</label>
+              <Input
+                value={editForm.remark}
+                onChange={(ev) => setEditForm((prev) => ({ ...prev, remark: ev.target.value }))}
+              />
+            </div>
+            <div className="flex flex-wrap space-x-3">
+              <Button type="button" disabled={updateMut.isPending} onClick={onSaveEdit}>
+                {updateMut.isPending ? '保存中…' : '保存'}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                取消
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>岗位列表</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {listQ.isLoading ? <p className="text-muted-foreground">加载中…</p> : null}
+          {listQ.error ? <p className="text-destructive">{listQ.error.message}</p> : null}
+          {listQ.data ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-border">
+                    <th className="pb-2 pr-4 font-medium">编码</th>
+                    <th className="pb-2 pr-4 font-medium">名称</th>
+                    <th className="pb-2 pr-4 font-medium">排序</th>
+                    <th className="pb-2 pr-4 font-medium">状态</th>
+                    <th className="pb-2 pr-4 font-medium">备注</th>
+                    <th className="pb-2 font-medium">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {listQ.data.map((row) => (
+                    <tr key={row.id} className="border-b border-border last:border-0">
+                      <td className="py-2 pr-4 font-mono text-xs">{row.code}</td>
+                      <td className="py-2 pr-4">{row.name}</td>
+                      <td className="py-2 pr-4">{row.sortOrder}</td>
+                      <td className="py-2 pr-4">{row.status === 'ACTIVE' ? '启用' : '停用'}</td>
+                      <td className="py-2 pr-4">{row.remark ?? '—'}</td>
+                      <td className="py-2">
+                        <div className="flex flex-wrap space-x-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setEditing(row)
+                              setEditForm(formFromRow(row))
+                            }}
+                          >
+                            编辑
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setDeleteTarget(row)}
+                          >
+                            删除
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      {deleteTarget != null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div className="rounded-lg bg-white p-6 shadow-lg">
+            <h3 className="mb-2 font-semibold">删除岗位</h3>
+            <p className="mb-4 text-sm text-muted-foreground">
+              确认删除「{deleteTarget.name}」({deleteTarget.code})？
+            </p>
+            <div className="flex space-x-3">
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={onConfirmDelete}
+                disabled={deleteMut.isPending}
+              >
+                {deleteMut.isPending ? '删除中…' : '删除'}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)}>
+                取消
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,414 @@
+// Prisma schema for learning / e-commerce platform
+// Auth.js tables follow the official adapter spec (modified to use String IDs + cuid).
+// 字段含义使用 /// 文档注释，供 Prisma Studio / IDE 提示；不会自动写入 PostgreSQL COMMENT。
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ======================
+// Auth.js required models
+// ======================
+
+model User {
+  /// 用户主键（cuid）
+  id            String    @id @default(cuid())
+  /// 登录邮箱，唯一
+  email         String    @unique
+  /// 邮箱验证完成时间（OAuth/魔法链接等场景）
+  emailVerified DateTime?
+  /// 展示名
+  name          String?
+  /// 头像 URL
+  image         String?
+  /// 邮箱密码登录时的 bcrypt 哈希；纯 OAuth 用户可为空
+  passwordHash  String?
+  /// 为 false 时禁止凭证登录（OAuth 仍可能需另行策略）
+  accountEnabled Boolean   @default(true)
+  /// 创建时间
+  createdAt     DateTime  @default(now())
+  /// 更新时间
+  updatedAt     DateTime  @updatedAt
+
+  /// OAuth 等第三方账号（Auth.js）
+  accounts     Account[]
+  /// 数据库会话行（本项目 session 策略为 JWT 时可能较少使用）
+  sessions     Session[]
+  /// RBAC：用户可拥有多个角色，权限为各角色权限的并集
+  roles        Role[]
+  /// 用户的订单
+  orders       Order[]
+
+  @@map("users")
+}
+
+// ======================
+// RBAC：角色、权限、菜单
+// ======================
+
+model Role {
+  /// 角色主键
+  id          String       @id @default(cuid())
+  /// 唯一编码，如 super_admin、user
+  code        String       @unique
+  /// 展示名称
+  name        String
+  /// 说明
+  description String?
+  /// 内置角色禁止删除
+  isSystem    Boolean      @default(false)
+  users       User[]
+  permissions Permission[] @relation("RoleToPermission")
+
+  @@map("roles")
+}
+
+model Permission {
+  /// 权限主键
+  id    String @id @default(cuid())
+  /// 唯一编码，如 menu:admin_users、user:list
+  code  String @unique
+  /// 展示名称
+  name  String
+  roles Role[] @relation("RoleToPermission")
+  menus Menu[]
+
+  @@map("permissions")
+}
+
+enum MenuType {
+  /// 目录（分组）
+  DIRECTORY
+  /// 菜单（可路由）
+  MENU
+  /// 按钮（仅权限，不参与导航）
+  BUTTON
+}
+
+enum MenuStatus {
+  /// 启用
+  ACTIVE
+  /// 停用
+  DISABLED
+}
+
+model Menu {
+  /// 菜单主键
+  id             String       @id @default(cuid())
+  /// 唯一编码，如 nav_products
+  code           String       @unique
+  /// 展示标题
+  name           String
+  /// 菜单类型（若依语义：目录/菜单/按钮）
+  menuType       MenuType     @default(MENU)
+  /// 前端路由 path；按钮可为空
+  path           String?
+  /// 前端组件路径（目录/菜单常用）
+  component      String?
+  /// 路由参数（如 id=1）
+  query          String?
+  /// 菜单图标标识（如 iconfont key）
+  icon           String?
+  /// 是否外链
+  isFrame        Boolean      @default(false)
+  /// 是否缓存
+  isCache        Boolean      @default(false)
+  /// 是否在导航可见
+  visible        Boolean      @default(true)
+  /// 菜单状态
+  status         MenuStatus   @default(ACTIVE)
+  /// 总是显示父级（有子项时）
+  alwaysShow     Boolean      @default(false)
+  parentId       String?
+  parent         Menu?        @relation("MenuTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children       Menu[]       @relation("MenuTree")
+  sortOrder      Int          @default(0)
+  /// 访问该菜单所需权限编码；为空表示仅登录即可见（仍受父级影响）
+  permissionCode String?
+  permission     Permission?  @relation(fields: [permissionCode], references: [code], onDelete: SetNull)
+  /// 创建时间
+  createdAt      DateTime     @default(now())
+  /// 更新时间（保持默认时间，避免迁移链与 schema 漂移）
+  updatedAt      DateTime     @default(now()) @updatedAt
+
+  @@map("menus")
+}
+
+enum NoticeType {
+  /// 通知
+  NOTICE
+  /// 公告
+  ANNOUNCEMENT
+}
+
+enum NoticeStatus {
+  /// 草稿
+  DRAFT
+  /// 已发布
+  PUBLISHED
+}
+
+model Dept {
+  /// 部门主键
+  id        String     @id @default(cuid())
+  /// 唯一编码，如 rd_center
+  code      String     @unique
+  /// 部门名称
+  name      String
+  /// 父部门（树结构）
+  parentId  String?
+  parent    Dept?      @relation("DeptTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children  Dept[]     @relation("DeptTree")
+  /// 同级排序
+  sortOrder Int        @default(0)
+  /// 负责人
+  leader    String?
+  /// 联系电话
+  mobile    String?
+  /// 联系邮箱
+  email     String?
+  /// 状态（启用/停用）
+  status    MenuStatus @default(ACTIVE)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @default(now()) @updatedAt
+
+  @@map("depts")
+}
+
+model Post {
+  /// 岗位主键
+  id        String     @id @default(cuid())
+  /// 唯一编码，如 hr_manager
+  code      String     @unique
+  /// 岗位名称
+  name      String
+  /// 同级排序
+  sortOrder Int        @default(0)
+  /// 状态（启用/停用）
+  status    MenuStatus @default(ACTIVE)
+  /// 备注
+  remark    String?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @default(now()) @updatedAt
+
+  @@map("posts")
+}
+
+model DictType {
+  /// 字典类型主键
+  id        String     @id @default(cuid())
+  /// 唯一编码，如 gender
+  code      String     @unique
+  /// 字典名称
+  name      String
+  /// 状态（启用/停用）
+  status    MenuStatus @default(ACTIVE)
+  /// 备注
+  remark    String?
+  items     DictData[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @default(now()) @updatedAt
+
+  @@map("dict_types")
+}
+
+model DictData {
+  /// 字典数据主键
+  id           String     @id @default(cuid())
+  /// 所属字典类型编码
+  dictTypeCode String
+  dictType     DictType   @relation(fields: [dictTypeCode], references: [code], onDelete: Cascade)
+  /// 显示标签
+  label        String
+  /// 实际值
+  value        String
+  /// 排序
+  sortOrder    Int        @default(0)
+  /// 状态（启用/停用）
+  status       MenuStatus @default(ACTIVE)
+  /// 备注
+  remark       String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @default(now()) @updatedAt
+
+  @@unique([dictTypeCode, value])
+  @@map("dict_data")
+}
+
+model SysConfig {
+  /// 参数主键
+  id        String   @id @default(cuid())
+  /// 参数 key（唯一）
+  key       String   @unique
+  /// 参数名称
+  name      String
+  /// 参数值
+  value     String   @db.Text
+  /// 是否内置（内置参数禁止删除）
+  builtin   Boolean  @default(false)
+  /// 备注
+  remark    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@map("sys_configs")
+}
+
+model Notice {
+  /// 公告通知主键
+  id        String       @id @default(cuid())
+  /// 标题
+  title     String
+  /// 类型：通知/公告
+  type      NoticeType   @default(NOTICE)
+  /// 发布状态：草稿/已发布
+  status    NoticeStatus @default(DRAFT)
+  /// 内容
+  content   String       @db.Text
+  /// 发布人（文本快照）
+  publisher String?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @default(now()) @updatedAt
+
+  @@map("notices")
+}
+
+model Account {
+  /// 关联账号行主键
+  id                String  @id @default(cuid())
+  /// 所属用户
+  userId            String
+  /// 账号类型（如 oauth）
+  type              String
+  /// 提供方 id（如 google）
+  provider          String
+  /// 提供方侧用户标识
+  providerAccountId String
+  /// OAuth refresh token
+  refresh_token     String? @db.Text
+  /// OAuth access token
+  access_token      String? @db.Text
+  /// access_token 过期时间（Unix 秒）
+  expires_at        Int?
+  /// token 类型
+  token_type        String?
+  /// 授权 scope
+  scope             String?
+  /// OpenID id_token
+  id_token          String? @db.Text
+  /// OAuth session_state
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  /// 会话行主键
+  id           String   @id @default(cuid())
+  /// Auth.js session token（唯一）
+  sessionToken String   @unique
+  /// 所属用户
+  userId       String
+  /// 会话过期时间
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  /// 验证主体（通常为邮箱）
+  identifier String
+  /// 一次性验证令牌
+  token      String   @unique
+  /// 令牌过期时间
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ======================
+// Business models
+// ======================
+
+enum ProductStatus {
+  /// 上架
+  ACTIVE
+  /// 下架
+  INACTIVE
+}
+
+enum OrderStatus {
+  /// 待支付
+  PENDING
+  /// 已支付
+  PAID
+  /// 已完成
+  COMPLETED
+  /// 已取消
+  CANCELLED
+}
+
+model Product {
+  /// 商品主键（cuid）
+  id          String        @id @default(cuid())
+  /// 商品名称
+  name        String
+  /// 商品描述
+  description String        @db.Text
+  /// 价格（分）
+  price       Int
+  /// 商品图片 URL
+  imageUrl    String?
+  /// 商品分类
+  category    String
+  /// 可售库存（件）
+  stock       Int           @default(0)
+  /// 商品状态
+  status      ProductStatus @default(ACTIVE)
+  /// 创建时间
+  createdAt   DateTime      @default(now())
+  /// 更新时间
+  updatedAt   DateTime      @updatedAt
+
+  /// 关联订单
+  orders Order[]
+
+  @@map("products")
+}
+
+model Order {
+  /// 订单主键（cuid）
+  id          String      @id @default(cuid())
+  /// 对外展示订单号
+  orderNo     String      @unique
+  /// 所属用户
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 商品 ID
+  productId   String
+  product     Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// 购买数量
+  quantity    Int         @default(1)
+  /// 总金额（分）
+  totalAmount Int
+  /// 订单状态
+  status      OrderStatus @default(PENDING)
+  /// 创建时间
+  createdAt   DateTime    @default(now())
+  /// 更新时间
+  updatedAt   DateTime    @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("orders")
+}

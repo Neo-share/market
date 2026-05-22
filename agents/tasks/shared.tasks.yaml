@@ -1,0 +1,59 @@
+version: 1
+name: agent-ready-shared
+description: >
+  Shared 子域任务定义，覆盖 schema 常规维护与高风险破坏性契约变更。
+
+defaults:
+  base_ref: origin/main
+  head_ref: HEAD
+
+tasks:
+  - id: shared-task-001-standard-change
+    title: 执行 Shared 子域常规改动
+    owner_scope: contract
+    inputs:
+      - packages/shared/**
+    outputs:
+      - packages/shared/**
+    verify:
+      - "pnpm agent:scope:contract"
+      - "pnpm --filter @repo/shared typecheck"
+      - "pnpm --filter @repo/shared lint"
+      - "pnpm --filter @repo/shared test"
+    rollback:
+      - "git checkout -- packages/shared"
+
+  - id: shared-task-900-high-risk-breaking-change
+    title: 变更跨端破坏性 schema 或 AppRouter 类型契约
+    owner_scope: contract
+    risk_level: high
+    approval:
+      required: true
+      stage: S2_to_S4
+      approvers:
+        - overseer
+        - shared_owner
+      evidence:
+        - "pnpm agent:scope:contract"
+        - "pnpm gate:pr"
+        - "下游影响评估记录（web/api/worker）"
+    inputs:
+      - packages/shared/schemas/**
+      - packages/trpc/**
+    outputs:
+      - packages/shared/**
+      - packages/trpc/**
+    verify:
+      - "pnpm agent:scope:contract"
+      - "pnpm gate:pr"
+    auto_rollback:
+      enabled: true
+      triggers:
+        - "pnpm gate:pr 失败"
+        - "下游 API/Web 任一关键流程失败"
+      actions:
+        - "git revert --no-edit HEAD"
+        - "pnpm --filter @repo/shared typecheck"
+        - "pnpm --filter @repo/shared test"
+    rollback:
+      - "git checkout -- packages/shared packages/trpc"

@@ -1,0 +1,74 @@
+name: agent-ready-gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+jobs:
+  gate:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Prepare CI env for E2E
+        run: |
+          cp .env.example .env
+          mkdir -p test-results
+
+      - name: Detect scope
+        id: scope
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+            HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          else
+            BASE_SHA="origin/main"
+            HEAD_SHA="HEAD"
+          fi
+          node ops/agent-ci-scope.mjs --base="$BASE_SHA" --head="$HEAD_SHA" --github-output
+
+      - name: Print scope decision
+        run: |
+          echo "scope=${{ steps.scope.outputs.scope }}"
+          echo "reason=${{ steps.scope.outputs.reason }}"
+
+      - name: Run scope check
+        run: pnpm agent:scope:${{ steps.scope.outputs.scope }}
+
+      - name: Run PR gate (typecheck + lint + unit + @critical E2E)
+        run: pnpm gate:pr
+        env:
+          CI: true
+
+      - name: Upload Playwright / E2E artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-pr-failure
+          path: |
+            playwright-report
+            test-results
+            .ci-logs
+          if-no-files-found: ignore

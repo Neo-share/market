@@ -1,0 +1,58 @@
+version: 1
+name: agent-ready-api
+description: >
+  API 子域任务定义，覆盖常规 tRPC 迭代与高风险接口变更。
+
+defaults:
+  base_ref: origin/main
+  head_ref: HEAD
+
+tasks:
+  - id: api-task-001-standard-change
+    title: 执行 API 子域常规改动
+    owner_scope: api
+    inputs:
+      - apps/api/**
+    outputs:
+      - apps/api/**
+    verify:
+      - "pnpm agent:scope:api"
+      - "pnpm --filter @app/api typecheck"
+      - "pnpm --filter @app/api lint"
+      - "pnpm --filter @app/api test"
+    rollback:
+      - "git checkout -- apps/api"
+
+  - id: api-task-900-high-risk-schema-or-auth
+    title: 变更鉴权插件或核心 tRPC 路由
+    owner_scope: api
+    risk_level: high
+    approval:
+      required: true
+      stage: S3_to_S4
+      approvers:
+        - overseer
+        - backend_owner
+      evidence:
+        - "pnpm agent:scope:api"
+        - "pnpm gate:pr"
+    inputs:
+      - apps/api/src/trpc/**
+      - apps/api/src/plugins/auth.ts
+      - apps/api/src/modules/**
+      - apps/api/src/routes/**
+    outputs:
+      - apps/api/**
+    verify:
+      - "pnpm agent:scope:api"
+      - "pnpm gate:pr"
+    auto_rollback:
+      enabled: true
+      triggers:
+        - "pnpm gate:pr 失败"
+        - "核心鉴权流程回归失败"
+      actions:
+        - "git revert --no-edit HEAD"
+        - "pnpm --filter @app/api build"
+    rollback:
+      - "git checkout -- apps/api"

@@ -1,0 +1,53 @@
+---
+description: apps/api 与 apps/worker 的编写规范
+globs:
+  - "apps/api/**"
+  - "apps/worker/**"
+alwaysApply: false
+---
+
+# 后端规范（Fastify + tRPC + Prisma）
+
+> 系统目标见 `ARCHITECTURE.md`。历史 ASR 转写链路已移除；勿新增 `speech`/转写/upload 类 procedure。
+
+## 必须
+
+- 业务接口一律通过 tRPC 暴露；禁止在 Fastify 上新增业务 REST 路由（只允许 **`GET /healthz`**、`/trpc/*` 等基础设施路由）
+- 当前 AppRouter 域（`trpc/root.ts`）：**`user` · `rbac` · `system` · `product` · `order`**
+- 每个业务领域按 `apps/api/src/modules/<name>/` 组织：
+  - `<name>.router.ts` — tRPC router（薄编排）
+  - `<name>.service.ts` — Prisma 与业务逻辑
+  - `<name>.schema.ts` — 仅 re-export `packages/shared/schemas/<name>`
+- `ctx` 注入 `user`、`prisma`、`log`、`reqIp`；procedure 通过 `ctx.*` 访问依赖
+- 鉴权：需登录用 `protectedProcedure`；公开注册/登录等用 `publicProcedure`
+- 输入参数必须 `.input(XxxSchema)`（schema 来自 `@repo/shared`）；可预期错误抛 `TRPCError`
+- `apps/worker` 当前为 **idle 占位**；异步任务扩展在此进行，禁止新增 HTTP 业务面
+
+## 禁止
+
+- `new PrismaClient()`（统一用 `@repo/db` 单例）
+- `console.log`（使用 pino / `request.log`）
+- 直接读 `process.env`（统一走 `src/config/env.ts` 的 `env`）
+- 在 router 里访问 Prisma/外部资源；必须放 service
+- 引用已废弃的 ASR/队列/MinIO 业务路径
+
+## 示例
+
+```ts
+// apps/api/src/modules/product/product.router.ts
+import { ProductListInputSchema } from '@repo/shared/schemas/product'
+import { protectedProcedure, router } from '../../trpc/trpc'
+import * as productService from './product.service'
+
+export const productRouter = router({
+  list: protectedProcedure
+    .input(ProductListInputSchema)
+    .query(({ ctx, input }) => productService.list(ctx, input)),
+})
+```
+
+## 改完自检
+
+- 新入参/出参是否已在 `packages/shared`？
+- 有 Prisma 变更是否 `pnpm db:migrate` + `pnpm db:generate`？
+- 有落库时是否 `pnpm agent:scope:auto` → `pnpm agent:scope:<scope>`？

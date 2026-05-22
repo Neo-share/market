@@ -1,0 +1,51 @@
+name: nightly-gate
+
+on:
+  schedule:
+    # 每日 UTC 02:00（北京时间约 10:00）
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+jobs:
+  gate-nightly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Prepare CI env for E2E
+        run: |
+          cp .env.example .env
+          mkdir -p test-results
+
+      - name: Run nightly gate
+        run: pnpm gate:nightly
+        env:
+          CI: true
+
+      - name: Upload Playwright / E2E artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-nightly-failure
+          path: |
+            playwright-report
+            test-results
+            .ci-logs
+          if-no-files-found: ignore

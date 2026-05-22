@@ -1,0 +1,160 @@
+schema_version: 1
+kind: agent_orchestration_catalog
+name: agent-orchestration
+status: active
+description: >
+  Agent 自动化编排机读入口。用于声明执行任务、子域任务索引、门禁命令
+  与失败回滚策略，并作为 S2/S3/S4 的默认读取入口。
+
+read_contract:
+  required: true
+  states:
+    - S2
+    - S3
+    - S4
+  primary_entry: agents/agent-orchestration.tasks.yaml
+  include_catalog: true
+
+defaults:
+  base_ref: origin/main
+  head_ref: HEAD
+
+task_catalog:
+  - agents/tasks/web.tasks.yaml
+  - agents/tasks/api.tasks.yaml
+  - agents/tasks/worker.tasks.yaml
+  - agents/tasks/shared.tasks.yaml
+
+execution_policy:
+  # 改代码后范围校验：须两步；不得只跑 scope_auto 而跳过 scope_check
+  scope_workflow: "pnpm agent:scope:auto → 按 JSON.scope 执行 pnpm agent:scope:<scope>"
+  scope_check: "pnpm agent:scope:<scope>"
+  scope_auto: "pnpm agent:scope:auto"
+  mechanical_autofix: "pnpm agent:mechanical-fix"
+  autoverify: "pnpm agent:autoverify"
+  s4_mechanical_loop: "pnpm agent:s4:mechanical-loop"
+  quality_gate: "pnpm agent:gate"
+  quality_gate_pr: "pnpm gate:pr"
+  quality_gate_release: "pnpm gate:release"
+  quality_gate_nightly: "pnpm gate:nightly"
+  high_risk_requirements:
+    - approval
+    - auto_rollback
+
+tasks:
+  - id: task-001-machine-readable-checklist
+    title: 产出机读任务清单与人读说明
+    owner_scope: all
+    inputs:
+      - agents/README.md
+      - agents/workflow.md
+      - agents/engineering-rules.md
+    outputs:
+      - agents/agent-orchestration.tasks.yaml
+      - docs/AGENT_AUTOMATION_LAYER_GUIDE.md
+    verify:
+      - "test -f agents/agent-orchestration.tasks.yaml"
+      - "test -f docs/AGENT_AUTOMATION_LAYER_GUIDE.md"
+    rollback:
+      - "git checkout -- agents/agent-orchestration.tasks.yaml docs/AGENT_AUTOMATION_LAYER_GUIDE.md"
+
+  - id: task-002-path-policy
+    title: 增加路径范围校验脚本
+    owner_scope: all
+    inputs:
+      - AGENTS.md
+      - .cursor/rules/worktree.mdc
+    outputs:
+      - ops/agent-scope-check.mjs
+    verify:
+      - "node ops/agent-scope-check.mjs --scope=all --base=HEAD --head=HEAD"
+    rollback:
+      - "git checkout -- ops/agent-scope-check.mjs"
+
+  - id: task-003-gate-command
+    title: 增加最小门禁命令
+    owner_scope: all
+    inputs:
+      - package.json
+    outputs:
+      - package.json
+    verify:
+      - "pnpm agent:scope:all"
+      - "pnpm agent:gate"
+    rollback:
+      - "git checkout -- package.json"
+
+  - id: task-004-subdomain-tasks
+    title: 按子域拆分任务定义文件
+    owner_scope: all
+    inputs:
+      - agents/agent-orchestration.tasks.yaml
+    outputs:
+      - agents/tasks/web.tasks.yaml
+      - agents/tasks/api.tasks.yaml
+      - agents/tasks/worker.tasks.yaml
+      - agents/tasks/shared.tasks.yaml
+    verify:
+      - "test -f agents/tasks/web.tasks.yaml"
+      - "test -f agents/tasks/api.tasks.yaml"
+      - "test -f agents/tasks/worker.tasks.yaml"
+      - "test -f agents/tasks/shared.tasks.yaml"
+    rollback:
+      - "git checkout -- agents/agent-orchestration.tasks.yaml agents/tasks"
+
+  - id: task-005-ci-gate-workflow
+    title: 新增并维护 PR/Release/Nightly 门禁 workflow
+    owner_scope: all
+    inputs:
+      - package.json
+      - ops/agent-scope-check.mjs
+      - ops/agent-ci-scope.mjs
+      - ops/run-gate-pr.sh
+      - ops/run-gate-release.sh
+      - ops/run-gate-nightly.sh
+      - ops/ci-e2e-stack.sh
+      - ops/e2e-preflight.mjs
+    outputs:
+      - .github/workflows/agent-ready-gate.yml
+      - .github/workflows/release-gate.yml
+      - .github/workflows/nightly-gate.yml
+      - ops/agent-ci-scope.mjs
+      - ops/run-gate-pr.sh
+      - ops/run-gate-release.sh
+      - ops/run-gate-nightly.sh
+      - ops/ci-e2e-stack.sh
+      - ops/e2e-preflight.mjs
+      - package.json
+    verify:
+      - "test -f .github/workflows/agent-ready-gate.yml"
+      - "test -f .github/workflows/release-gate.yml"
+      - "test -f .github/workflows/nightly-gate.yml"
+      - "test -f ops/agent-ci-scope.mjs"
+      - "test -f ops/run-gate-pr.sh"
+      - "test -f ops/run-gate-release.sh"
+      - "test -f ops/run-gate-nightly.sh"
+      - "test -f ops/ci-e2e-stack.sh"
+      - "test -f ops/e2e-preflight.mjs"
+      - "pnpm agent:scope:all"
+    rollback:
+      - "git checkout -- .github/workflows/agent-ready-gate.yml .github/workflows/release-gate.yml .github/workflows/nightly-gate.yml ops/agent-ci-scope.mjs ops/run-gate-pr.sh ops/run-gate-release.sh ops/run-gate-nightly.sh ops/ci-e2e-stack.sh ops/e2e-preflight.mjs package.json"
+
+  - id: task-006-high-risk-governance
+    title: 为高风险任务定义审批与自动回滚
+    owner_scope: all
+    inputs:
+      - agents/tasks/web.tasks.yaml
+      - agents/tasks/api.tasks.yaml
+      - agents/tasks/worker.tasks.yaml
+      - agents/tasks/shared.tasks.yaml
+    outputs:
+      - agents/tasks/web.tasks.yaml
+      - agents/tasks/api.tasks.yaml
+      - agents/tasks/worker.tasks.yaml
+      - agents/tasks/shared.tasks.yaml
+    verify:
+      - "rg \"risk_level: high\" agents/tasks"
+      - "rg \"approval:\" agents/tasks"
+      - "rg \"auto_rollback:\" agents/tasks"
+    rollback:
+      - "git checkout -- agents/tasks"

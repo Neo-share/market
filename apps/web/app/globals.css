@@ -1,0 +1,105 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/**
+ * 语义色变量存 **oklch 的 L C H 三个分量**（空格分隔，无 `oklch()` 包裹），
+ * 与 `tailwind.config.ts` 中 `oklch(var(--token) / <alpha-value>)` 配合，
+ * 才能让 `bg-primary/15`、`ring-ring/50` 等透明度修饰符生成有效 CSS（Tailwind v3 限制）。
+ *
+ * 深色下原设计为 `oklch(1 0 0 / 10%)` 的边框/输入底，此处改为在暗底上视觉接近的 **实体色** L 分量
+ *（避免「通道 + 默认 alpha≠1」在 Tailwind 单 token 里无法表达的问题）。
+ */
+@layer base {
+  :root {
+    /* 与 shadcn Button 内 `var(--radius-md)` 等引用对齐（Tailwind 3 栈不引入 v4-only 的 shadcn/tailwind.css） */
+    --radius-md: calc(var(--radius) - 2px);
+    --radius-sm: calc(var(--radius) - 4px);
+    --background: 1 0 0;
+    --foreground: 0.145 0 0;
+    --primary: 0.205 0 0;
+    --primary-foreground: 0.985 0 0;
+    --muted: 0.97 0 0;
+    --muted-foreground: 0.556 0 0;
+    --border: 0.922 0 0;
+    --card: 1 0 0;
+    --card-foreground: 0.145 0 0;
+    --destructive: 0.577 0.245 27.325;
+    --radius: 0.625rem;
+    --popover: 1 0 0;
+    --popover-foreground: 0.145 0 0;
+    --secondary: 0.97 0 0;
+    --secondary-foreground: 0.205 0 0;
+    --accent: 0.97 0 0;
+    --accent-foreground: 0.205 0 0;
+    --input: 0.922 0 0;
+    --ring: 0.708 0 0;
+    --chart-1: 0.87 0 0;
+    --chart-2: 0.556 0 0;
+    --chart-3: 0.439 0 0;
+    --chart-4: 0.371 0 0;
+    --chart-5: 0.269 0 0;
+    --sidebar: 0.985 0 0;
+    --sidebar-foreground: 0.145 0 0;
+    --sidebar-primary: 0.205 0 0;
+    --sidebar-primary-foreground: 0.985 0 0;
+    --sidebar-accent: 0.97 0 0;
+    --sidebar-accent-foreground: 0.205 0 0;
+    --sidebar-border: 0.922 0 0;
+    --sidebar-ring: 0.708 0 0;
+  }
+
+  .dark {
+    --background: 0.145 0 0;
+    --foreground: 0.985 0 0;
+    --primary: 0.922 0 0;
+    --primary-foreground: 0.205 0 0;
+    --muted: 0.269 0 0;
+    --muted-foreground: 0.708 0 0;
+    /* 原 oklch(1 0 0 / 10%) 在暗底上的近似实体色 */
+    --border: 0.231 0 0;
+    --card: 0.205 0 0;
+    --card-foreground: 0.985 0 0;
+    --destructive: 0.704 0.191 22.216;
+    --popover: 0.205 0 0;
+    --popover-foreground: 0.985 0 0;
+    --secondary: 0.269 0 0;
+    --secondary-foreground: 0.985 0 0;
+    --accent: 0.269 0 0;
+    --accent-foreground: 0.985 0 0;
+    /* 原 oklch(1 0 0 / 15%) 近似 */
+    --input: 0.273 0 0;
+    --ring: 0.556 0 0;
+    --chart-1: 0.87 0 0;
+    --chart-2: 0.556 0 0;
+    --chart-3: 0.439 0 0;
+    --chart-4: 0.371 0 0;
+    --chart-5: 0.269 0 0;
+    --sidebar: 0.205 0 0;
+    --sidebar-foreground: 0.985 0 0;
+    --sidebar-primary: 0.488 0.243 264.376;
+    --sidebar-primary-foreground: 0.985 0 0;
+    --sidebar-accent: 0.269 0 0;
+    --sidebar-accent-foreground: 0.985 0 0;
+    --sidebar-border: 0.231 0 0;
+    --sidebar-ring: 0.556 0 0;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans;
+  }
+  .theme {
+    --font-heading: var(--font-geist-sans);
+    --font-sans: var(--font-geist-sans);
+  }
+  * {
+    @apply border-border;
+  }
+  *:focus-visible {
+    outline: 2px solid oklch(var(--ring) / 1);
+    outline-offset: 2px;
+  }
+  html {
+    @apply font-sans;
+  }
+}

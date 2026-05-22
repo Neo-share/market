@@ -1,0 +1,54 @@
+---
+description: git worktree 多窗口并行工作时的 Agent 自我定位规则
+globs: []
+alwaysApply: true
+---
+
+# Worktree Agent 感知规则
+
+## 启动时自我检查
+
+每次会话开始时，你必须先确认自己的工作上下文：
+
+1. **确认工作目录**：`git rev-parse --show-toplevel`
+2. **确认当前分支**：`git branch --show-current`
+3. **判断是否处于专用 worktree**：目录路径名含 **`-api`**、**`-web`** 或 **`-admin`** 后缀（如 `ser-feature-api`），或 `git worktree list` 显示当前路径为附加 worktree 且非主 checkout
+
+> 主 checkout 通常为仓库名 **`spoken-english-recognition`**（路径末尾，且无 `-api/-web/-admin` 后缀）。勿硬编码单一绝对路径（不同机器可能在 `~/Documents/...` 等位置）。
+
+## Worktree 场景下的行为约束
+
+若你处于专用 worktree，**必须遵守**：
+
+### 路径识别 → 自动锁定范围
+
+| 工作目录特征 | 你的角色 | 允许修改 | 禁止修改 |
+|------------|---------|---------|---------|
+| 路径含 `-api` | 后端 Agent | `apps/api/**`、`apps/worker/**` | `apps/web/**`、`apps/admin/**`、`packages/**` |
+| 路径含 `-web` | C 端前端 Agent | `apps/web/**` | `apps/api/**`、`apps/worker/**`、`apps/admin/**`、`packages/**` |
+| 路径含 `-admin` | 管理端 Agent | `apps/admin/**` | `apps/api/**`、`apps/worker/**`、`apps/web/**`、`packages/**` |
+| 主仓库 checkout | 契约 Agent | `packages/**` | `apps/**`（除非用户明确授权） |
+
+### 跨范围操作必须拒绝
+
+- 若用户要求你修改**超出上述范围**的文件，必须明确告知：「当前 worktree 范围限制，此文件应由 [主窗口/后端窗口/前端窗口/管理端窗口] 负责」
+- 可以**阅读**范围外的文件（只读参考），但不能**写入**
+
+### 引用共享类型的方式
+
+- worktree 中直接 `import { XxxSchema } from '@repo/shared/schemas/xxx'`
+- 若类型尚未在 shared 中定义，不要在 worktree 里临时声明，应通知 Overseer（用户）先在**主窗口**补全 shared
+
+## 主仓库位置
+
+- 在 worktree 中，主 checkout 可通过 `git worktree list` 找到标记为 `[main]` 或主开发分支的那一行路径
+- 需要查阅主仓库-only 文件时，提示用户在主窗口操作，不要假设本机绝对路径
+
+## 交接块输出时机
+
+完成阶段性工作后，主动输出交接块（格式见 **`docs/visual-work-flow/MULTI_AGENT_WORKFLOW.md` 附录 A**），  
+并在末尾注明：**「可通知 Overseer 解锁下一阶段窗口」**。
+
+## 非 worktree 场景
+
+若当前路径就是主 checkout（无 `-api/-web/-admin` 后缀），则按 `AGENTS.md` 正常工作，本规则不额外限制目录（除非用户另行指定 scope）。

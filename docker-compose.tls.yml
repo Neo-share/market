@@ -1,0 +1,20 @@
+name: app-tls
+
+services:
+  nginx:
+    volumes:
+      - ./infra/nginx/nginx.tls.conf:/etc/nginx/nginx.conf:ro
+      - letsencrypt:/etc/letsencrypt:ro
+    ports:
+      - "80:80"
+      - "443:443"
+
+  certbot:
+    image: certbot/certbot:latest
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+    entrypoint: sh
+    command: -c "while :; do sleep 12h; certbot renew --quiet || true; done"
+
+volumes:
+  letsencrypt:

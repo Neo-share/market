@@ -1,0 +1,49 @@
+---
+description: packages/* 共享代码规范
+globs:
+  - "packages/**"
+alwaysApply: false
+---
+
+# 共享包规范
+
+> 与 `ARCHITECTURE.md`、`agents/engineering-rules.md` 一致；schema 为全栈单一事实源。
+
+## packages/shared
+
+- 只放：Zod schemas、常量、纯类型工具、跨端 `ROUTES` 等
+- 禁止导入 Node.js 内置模块、禁止导入 React
+- schema 命名 `XxxSchema`；推导类型 `XxxInput` / `XxxOutput` / 行类型如 `RoleRow`
+- 按领域拆分（当前活跃域）：
+  - `schemas/user.ts` — 注册/登录/用户
+  - `schemas/product.ts` — 商品
+  - `schemas/order.ts` — 订单
+  - `schemas/rbac.ts` — 角色/权限/菜单
+  - `schemas/system.ts` — 字典/配置/公告/组织等
+  - `schemas/pagination.ts` — 分页共用
+
+## packages/db
+
+- Prisma 唯一入口；导出单例 `prisma`
+- Schema 变更后：`pnpm db:migrate --name <desc>` + `pnpm db:generate`
+- 禁止在 `apps/*` 内 `new PrismaClient()`
+
+## packages/trpc
+
+- **仅类型导出**，不能包含运行时代码
+- 只 re-export `apps/api` 的 `AppRouter` 类型；前端 `@repo/trpc` 仅 type-only 消费
+
+## packages/config
+
+- 共享 TS / Biome 等工具链配置；不含业务 schema
+
+## 命名
+
+- schema: `PascalCaseSchema`
+- 类型: `PascalCase`（`Input` / `Output` 后缀或领域行类型）
+- 常量: `UPPER_SNAKE_CASE`
+
+## 改完自检
+
+- 新 procedure 的 input/output 是否已在此定义后再改 api/web/admin？
+- 有落库时是否 `pnpm agent:scope:auto` → `pnpm agent:scope:contract`（或 auto 输出的 scope）？

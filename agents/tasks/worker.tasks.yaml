@@ -1,0 +1,55 @@
+version: 1
+name: agent-ready-worker
+description: >
+  Worker 子域任务定义，覆盖常规队列处理改动与高风险任务链路改动。
+
+defaults:
+  base_ref: origin/main
+  head_ref: HEAD
+
+tasks:
+  - id: worker-task-001-standard-change
+    title: 执行 Worker 子域常规改动
+    owner_scope: worker
+    inputs:
+      - apps/worker/**
+    outputs:
+      - apps/worker/**
+    verify:
+      - "pnpm agent:scope:worker"
+      - "pnpm --filter @app/worker typecheck"
+      - "pnpm --filter @app/worker lint"
+      - "pnpm --filter @app/worker test"
+    rollback:
+      - "git checkout -- apps/worker"
+
+  - id: worker-task-900-high-risk-queue-runtime
+    title: 变更任务消费并发、重试或状态流转逻辑
+    owner_scope: worker
+    risk_level: high
+    approval:
+      required: true
+      stage: S3_to_S4
+      approvers:
+        - overseer
+        - worker_owner
+      evidence:
+        - "pnpm agent:scope:worker"
+        - "pnpm gate:pr"
+    inputs:
+      - apps/worker/src/**
+    outputs:
+      - apps/worker/**
+    verify:
+      - "pnpm agent:scope:worker"
+      - "pnpm gate:pr"
+    auto_rollback:
+      enabled: true
+      triggers:
+        - "pnpm gate:pr 失败"
+        - "任务失败率超过阈值"
+      actions:
+        - "git revert --no-edit HEAD"
+        - "pnpm --filter @app/worker build"
+    rollback:
+      - "git checkout -- apps/worker"

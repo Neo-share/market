@@ -1,0 +1,57 @@
+---
+description: apps/web C 端前端规范（商品/订单/账户）
+globs:
+  - "apps/web/**"
+alwaysApply: false
+---
+
+# 前端规范（`apps/web` · Next.js 15 + Auth.js + tRPC）
+
+> 管理端见 `.cursor/rules/admin.mdc`。系统目标与分层见根目录 `ARCHITECTURE.md`。
+
+## 必须
+
+- 调后端只走 `@/lib/trpc`：Client Component 用 `trpc`（react-query hooks），Server Component/Action 用 `api()`（server caller）
+- Server 侧调用形态：`await (await api()).<router>.<proc>.query/mutate(...)`；依赖 `API_INTERNAL_URL` 并透传 cookie
+- **Next.js 15 动态路由**：`params` / `searchParams` 为 **Promise**，须 `await` 后再取值（见 `products/[id]/page.tsx`、`orders/[id]/page.tsx`）
+- 表单校验复用 `@repo/shared/schemas` 的 Zod schema（`@hookform/resolvers/zod`）
+- 业务状态（服务器数据）用 TanStack Query；UI 状态用 `useState` / `useReducer`
+- 受保护路由在 Server Component 里调 `auth()` 校验 session，不要把鉴权逻辑散落到多处
+- **UI 默认 shadcn/ui**：交互件优先 `@/components/ui/*`；缺件时在 `apps/web` 下 `pnpm dlx shadcn@latest add <name>` 生成到 `components/ui`
+- 样式：Tailwind 为主；与 shadcn 变量/主题保持一致；栈为 **Tailwind 3.x**，勿引入仅 Tailwind 4 支持的 shadcn CSS
+- **模态与确认**：默认 Radix UI；复用 `@/components/confirm-dialog`，勿用 `window.confirm`
+- 路由常量用 `@repo/shared` 的 `ROUTES`
+- 复杂页面同目录 co-location（如 `BuyButton.tsx`）；见 `.cursor/skills/file-splitting/SKILL.md`
+- 目录约定：
+  - `app/` — 路由
+  - `components/` — 业务复用组件
+  - `components/ui/` — shadcn/ui（官方 CLI 生成，勿与业务组件混放）
+  - `lib/` — 纯工具 / client 封装
+  - `hooks/` — 自定义 hooks
+
+## 错误与 Toast（`sonner` 等）
+
+- **把真实错误塞进 toast**：`description` 优先使用运行时信息——`Error.message`、`TRPCClientError`、`messageFromUnknown(err)` 等，而不是臆造的固定长文案
+- **尽量少写死话术**：避免「请确认……或稍候……」类占位万能句占满屏幕；需要分类标题时，正文仍应拼接真实原因
+- **统一入口**：普通 `unknown` 错误用 `@/lib/error` 的 `messageFromUnknown` 后再 toast
+
+## 禁止
+
+- `fetch('/trpc/...')` 或 `axios` 直调 tRPC 业务接口
+- 在客户端组件里使用 Node-only API（fs/path/crypto）
+- 在 Server Component 里使用 `useState`、`useEffect`、Client 专用 hooks
+- 同步读取 `params.id` / `searchParams.xxx`（未 `await params`）
+- 在组件里直接写 `z.object(...)` 复制后端 schema（复用 `@repo/shared`）
+- 用「裸 HTML + 任意 class」长期替代已有 **shadcn 同类组件**（无例外说明时）
+- `window.confirm` / `window.alert` / `window.prompt`
+
+## CSS 约束（项目级）
+
+- **允许**使用 `flex`（或 `inline-flex`）与 `gap-*`（Tailwind）组合；与 `flex-wrap` 搭配时也可用 `gap`
+- 需要时仍可选用 `space-x-*` / `space-y-*` 或 margin；按可读性任选
+
+## 改完自检
+
+- 业务数据是否只经 `trpc` / `api()`？
+- 动态路由是否 `await params`？
+- 有落库时是否 `pnpm agent:scope:auto` → `pnpm agent:scope:<scope>`？

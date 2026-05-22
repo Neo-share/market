@@ -1,0 +1,55 @@
+---
+description: S1/S2 默认人类确认；S3-S4 默认自主执行（机械修验 + Agent 修验闭环）
+alwaysApply: true
+---
+
+# S1/S2 人类确认 + S3-S4 默认自主策略
+
+当本次对话涉及**修改本仓库代码**、或用户要求**按工作流实现需求**时：
+
+- **S1 / S2**：产出 Spec 或任务计划后 **默认暂停**，等待用户明确确认（或 `agents/workflow.md` **G** 允许的显式豁免）后再进入下一阶段；**不得**未确认即写库。
+- **改动范围确认（G.2，强制）**：凡 S3 落库，**必须**列出预计改动文件并获人类确认；**不可**因「S2 免确认 / follow-up 免确认 / 改动小 / 单层」跳过。
+- **S3 / S4**：在 **S2 改动范围已确认** 后，主动完成实施、门禁与修验闭环，无需用户逐句催促。
+
+## 同会话细化需求（Follow-up）
+
+若本会话**已走过工作流**（用户说过按工作流 / 启用 workflow Skill / 已完成 S1），后续对同一需求的补充与小步优化默认遵守 `agents/workflow.md` **G.1**：
+
+- **至少**：对话内 **极简 S1**（2～5 条验收要点 + **预计改动文件路径**）→ **人类确认改动范围（G.2，不可豁免）** → 实施 → **`pnpm agent:scope:auto` → `pnpm agent:scope:<scope>`**（有落库）→ **`pnpm agent:s4:mechanical-loop` 或 `pnpm agent:gate`**
+- **不得**以改动小或延续上一轮为由跳过 **范围确认** 或上述步骤；用户**明确豁免**时须在回复中记录范围（**G.2 范围确认除外**）
+
+## CI 与写库边界
+
+- **CI（GitHub Actions 等）只验证、不修改仓库**：不得在 CI 流程中自动提交、自动修代码或运行会写回源码的修复命令。
+- **改代码与本地修验闭环**（含下文「机械阶段」「智能体阶段」）仅在**开发环境**执行。
+
+## S1 需求结构化 / S2 任务计划
+
+- **S1**：输出 Spec 后 **暂停**等待用户确认；仅用户显式 **S1 免确认 / 直接执行 / 跳过细化 Spec** 等豁免时可不等待（仍须极简 Spec 要点；**须进入 S2 完成范围确认**）。
+- **S2**：仅在 S1 通过后进入；读取 `agents/agent-orchestration.tasks.yaml` 与 `task_catalog` 指向的 `agents/tasks/*.tasks.yaml`；产出 **预计改动文件清单** 并写入 `docs/tasks/<需求>.md` 后 **暂停**，**专门请用户确认改动范围**（**G.2**）。
+- 仅当用户 **已确认改动范围**（或 **「S1+S2 均按你草案执行」** 且草案含文件清单）时，**方可**进入 S3。「S2 免确认」**不可**替代范围确认。
+
+## S3 实施
+
+- 按 `agents/engineering-rules.md` 与 worktree 范围改代码。
+- **外部交互前**：在通过 Shell 或 MCP 执行任何可能依赖网络、数据库、Docker 或外部 API 的命令之前，须先按 `agents/workflow.md` **`B.1`** 完成环境自检并在对话中给出结论；未就绪时说明阻塞与建议，不得盲目重试。
+- 改动后**先** `pnpm agent:scope:auto`，再按其 JSON 输出的 **`scope`** 执行 `pnpm agent:scope:<scope>`（与 `agents/commands-checklist.md`、CI `agent-ready-gate` 一致；不得只跑 auto 而跳过具体 `agent:scope:*`）。
+
+## S4 验证与默认修验闭环
+
+1. **外部交互前**：若本阶段将运行的命令属于 `agents/workflow.md` **`B.1`** 所列外部交互（含机械闭环可能触发的安装、数据库相关测试等），**先完成 `B.1` 环境自检**再执行后续步骤。  
+1b. **E2E / Playwright**：须遵守 `agents/workflow.md` **`B.1a`**——裸 `pnpm exec playwright test` 前必须先 `pnpm test:e2e:preflight --ensure-browsers` 并在对话留痕；优先使用 `pnpm test:e2e*` 或 `pnpm gate:*`（脚本已封装自检或 `ops/run-gate-*.sh` 已在起栈前执行 `pnpm test:e2e:preflight --ensure-browsers`）。  
+1c. **范围校验**：若本轮含 S3 写库，须先完成 `agents/workflow.md` **`I.0`**（`pnpm agent:scope:auto` → `pnpm agent:scope:<scope>`），再进入下方机械阶段。  
+2. **机械阶段（无人值守脚本，必须先跑）**  
+   - 执行：`pnpm agent:s4:mechanical-loop`（或等价：`pnpm agent:mechanical-fix && pnpm agent:gate`）。  
+   - 若本命令已绿，S4 通过。
+
+3. **智能体阶段（默认必须执行直至绿或触顶）**  
+   - 若门禁仍红：根据 `typecheck` / `lint` / `test:run` 输出**自行修改代码**；若产生新的 **S3 落库**，先补 **`agents/workflow.md` I.0**，再回到步骤 **2**，形成 **修 → 验** 循环。  
+   - **默认上限**：同一问题连续 **15** 轮仍失败则停止，写明已尝试命令、关键报错、需人工决策的点（产品/环境/ flaky test）。  
+   - 遇 flaky、需密钥、需产品拍板：停止循环并在回复中明确标注阻塞原因。
+
+4. **完成判定**  
+   - 在宣称任务完成前，`pnpm agent:gate` 必须已成功至少一次（或由 `pnpm agent:s4:mechanical-loop` 带出 0 退出码）。
+
+纯问答、不涉及改代码时，不必执行上述命令。

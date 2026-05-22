@@ -1,0 +1,108 @@
+# 质量门禁「指定页面 / 接口」清单（单一事实源）
+# 新增关键路由或 tRPC procedure 时：先在此登记，再补对应单测 / E2E，并在 PR 中更新映射注释。
+#
+# 字段说明：
+# - id: 稳定标识（kebab-case）
+# - type: page | trpc
+# - target: 页面路径（以 / 开头）或 tRPC 路径（如 product.list）
+# - risk: critical | normal — critical 必须进入 @critical E2E 或等价单测门禁
+# - required: 需要的测试类型列表
+# - e2e_tags: 与 Playwright 用例 tag 对齐（@critical / @full）
+# - notes: 可选说明
+
+schema_version: 1
+
+pages:
+  - id: page-home
+    type: page
+    target: /
+    risk: critical
+    required: [e2e]
+    e2e_tags: ["@critical"]
+    notes: 营销首页与登录入口可见性
+
+  - id: page-login
+    type: page
+    target: /login
+    risk: critical
+    required: [e2e]
+    e2e_tags: ["@critical"]
+    notes: 受保护路由回调登录态
+
+  - id: page-register
+    type: page
+    target: /register
+    risk: normal
+    required: [e2e]
+    e2e_tags: ["@full"]
+    notes: 注册页；发布前全量回归覆盖
+
+  - id: page-products
+    type: page
+    target: /products
+    risk: critical
+    required: [e2e]
+    e2e_tags: ["@critical"]
+    notes: 登录后商品列表；当前门禁验证未登录重定向
+
+  - id: page-admin
+    type: page
+    target: /admin
+    risk: critical
+    required: [e2e]
+    e2e_tags: ["@critical"]
+    notes: 管理端工作台；未登录回调与超管登录见 tests/e2e/admin.spec.ts
+
+  - id: page-admin-users
+    type: page
+    target: /admin/users
+    risk: normal
+    required: [e2e]
+    e2e_tags: ["@full"]
+
+  - id: page-admin-rbac
+    type: page
+    target: /admin/rbac
+    risk: normal
+    required: [e2e]
+    e2e_tags: ["@full"]
+
+  - id: page-admin-rbac-roles
+    type: page
+    target: /admin/rbac/roles
+    risk: normal
+    required: [e2e]
+    e2e_tags: ["@full"]
+
+trpc:
+  - id: trpc-healthz
+    type: trpc
+    target: GET:/healthz
+    risk: critical
+    required: [e2e]
+    e2e_tags: ["@critical"]
+    notes: 非 tRPC，经网关 / 直连健康检查；与 app-smoke.spec / health.spec 对齐
+
+  - id: trpc-user-shape
+    type: trpc
+    target: user.*
+    risk: critical
+    required: [unit]
+    e2e_tags: []
+    notes: Router 形态与关键 procedure 由 apps/api Vitest 覆盖；细粒度 contract 可后续追加
+
+  - id: trpc-product-shape
+    type: trpc
+    target: product.*
+    risk: normal
+    required: [unit]
+    e2e_tags: ["@full"]
+    notes: 商品列表与详情
+
+  - id: trpc-rbac-shape
+    type: trpc
+    target: rbac.*
+    risk: normal
+    required: [unit]
+    e2e_tags: ["@full"]
+    notes: 超管 RBAC；发布前全量或独立 admin E2E 扩展

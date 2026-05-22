@@ -1,0 +1,57 @@
+version: 1
+name: agent-ready-web
+description: >
+  Web 子域任务定义，覆盖常规页面改动与高风险链路改动。
+
+defaults:
+  base_ref: origin/main
+  head_ref: HEAD
+
+tasks:
+  - id: web-task-001-standard-change
+    title: 执行 Web 子域常规改动
+    owner_scope: web
+    inputs:
+      - apps/web/**
+    outputs:
+      - apps/web/**
+    verify:
+      - "pnpm agent:scope:web"
+      - "pnpm --filter @app/web typecheck"
+      - "pnpm --filter @app/web lint"
+      - "pnpm --filter @app/web test"
+    rollback:
+      - "git checkout -- apps/web"
+
+  - id: web-task-900-high-risk-auth-or-routing
+    title: 变更登录链路、受保护路由或核心页面路径
+    owner_scope: web
+    risk_level: high
+    approval:
+      required: true
+      stage: S3_to_S4
+      approvers:
+        - overseer
+        - web_owner
+      evidence:
+        - "pnpm agent:scope:web"
+        - "pnpm gate:pr"
+        - "tests/quality/targets.yaml 已完成映射更新"
+    inputs:
+      - apps/web/app/**
+      - apps/web/components/**
+    outputs:
+      - apps/web/**
+    verify:
+      - "pnpm agent:scope:web"
+      - "pnpm gate:pr"
+    auto_rollback:
+      enabled: true
+      triggers:
+        - "pnpm gate:pr 失败"
+        - "关键登录/首页 e2e 失败"
+      actions:
+        - "git revert --no-edit HEAD"
+        - "pnpm --filter @app/web build"
+    rollback:
+      - "git checkout -- apps/web"
